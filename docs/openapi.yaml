@@ -131,6 +131,71 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /articles/{article}/submit:
+    parameters:
+      - $ref: '#/components/parameters/Article'
+    post:
+      tags: [Article workflow]
+      summary: Send your draft to review
+      responses:
+        '200': { $ref: '#/components/responses/Article' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /articles/{article}/publish:
+    parameters:
+      - $ref: '#/components/parameters/Article'
+    post:
+      tags: [Article workflow]
+      summary: Publish an article that is in review
+      description: Needs `articles.publish`.
+      responses:
+        '200': { $ref: '#/components/responses/Article' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /articles/{article}/reject:
+    parameters:
+      - $ref: '#/components/parameters/Article'
+    post:
+      tags: [Article workflow]
+      summary: Send an article in review back to its author
+      description: Needs `articles.publish`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string, maxLength: 500, example: Please add a link to the form. }
+      responses:
+        '200': { $ref: '#/components/responses/Article' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /articles/{article}/unpublish:
+    parameters:
+      - $ref: '#/components/parameters/Article'
+    post:
+      tags: [Article workflow]
+      summary: Take a published article offline
+      description: Needs `articles.publish`. The article becomes a draft again.
+      responses:
+        '200': { $ref: '#/components/responses/Article' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /categories:
     get:
       tags: [Categories]
