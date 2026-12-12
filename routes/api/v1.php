@@ -5,7 +5,12 @@ use App\Http\Controllers\Api\V1\ArticleStatusController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\PasswordController;
+use App\Http\Controllers\Api\V1\PermissionController;
+use App\Http\Controllers\Api\V1\RoleController;
+use App\Http\Controllers\Api\V1\UserController;
+use App\Http\Controllers\Api\V1\UserRoleController;
 use Illuminate\Support\Facades\Route;
+use Spatie\Permission\Models\Role;
 
 Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttle:password')->name('auth.login');
 
@@ -28,4 +33,10 @@ Route::middleware('auth')->whereNumber(['article', 'category', 'role', 'token', 
     });
 
     Route::apiResource('categories', CategoryController::class);
+
+    Route::apiResource('users', UserController::class)->except('destroy');
+    Route::put('users/{user}/roles', [UserRoleController::class, 'update'])->can('assignRoles', 'user')->name('users.roles');
+
+    Route::apiResource('roles', RoleController::class);
+    Route::get('permissions', [PermissionController::class, 'index'])->can('viewAny', Role::class)->name('permissions.index');
 });

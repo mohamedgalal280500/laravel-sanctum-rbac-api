@@ -364,6 +364,232 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /users:
+    get:
+      tags: [Users]
+      summary: List users
+      description: Needs `users.view`.
+      parameters:
+        - { name: q, in: query, description: Search in names and email addresses, schema: { type: string, maxLength: 100 } }
+        - { name: role, in: query, schema: { type: string } }
+        - { name: is_active, in: query, schema: { type: integer, enum: [0, 1] } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+      responses:
+        '200':
+          description: A page of users
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, links, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/User' }
+                  links: { $ref: '#/components/schemas/PageLinks' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    post:
+      tags: [Users]
+      summary: Create a user
+      description: Needs `users.manage`. The user has no access until you assign a role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name: { type: string, maxLength: 255 }
+                email: { type: string, format: email, maxLength: 255 }
+                password: { type: string, minLength: 10, description: Letters and numbers }
+      responses:
+        '201': { $ref: '#/components/responses/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /users/{user}:
+    parameters:
+      - $ref: '#/components/parameters/User'
+    get:
+      tags: [Users]
+      summary: Read a user
+      description: Needs `users.view`.
+      responses:
+        '200': { $ref: '#/components/responses/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Users]
+      summary: Edit or deactivate a user
+      description: |
+        Needs `users.manage`. You cannot edit yourself, or anyone with a permission you do not have.
+        Deactivating a user or changing their password revokes all their tokens.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 255 }
+                email: { type: string, format: email, maxLength: 255 }
+                password: { type: string, minLength: 10 }
+                is_active: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /users/{user}/roles:
+    parameters:
+      - $ref: '#/components/parameters/User'
+    put:
+      tags: [Users]
+      summary: Replace a user's roles
+      description: Needs `roles.assign`. You can only assign roles whose permissions you have yourself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roles]
+              properties:
+                roles:
+                  type: array
+                  items: { type: string }
+                  example: [author]
+      responses:
+        '200': { $ref: '#/components/responses/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /roles:
+    get:
+      tags: [Roles and permissions]
+      summary: List roles
+      description: Needs `roles.view`.
+      responses:
+        '200':
+          description: All roles with their permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Role' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Roles and permissions]
+      summary: Create a role
+      description: Needs `roles.manage`. You can only include permissions you have yourself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, permissions]
+              properties:
+                name: { type: string, maxLength: 100, pattern: '^[a-z][a-z0-9-]*$', example: proofreader }
+                permissions:
+                  type: array
+                  minItems: 1
+                  items: { $ref: '#/components/schemas/PermissionName' }
+      responses:
+        '201': { $ref: '#/components/responses/Role' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /roles/{role}:
+    parameters:
+      - { name: role, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [Roles and permissions]
+      summary: Read a role
+      description: Needs `roles.view`.
+      responses:
+        '200': { $ref: '#/components/responses/Role' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Roles and permissions]
+      summary: Edit a role
+      description: Needs `roles.manage`. The admin role cannot be changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 100, pattern: '^[a-z][a-z0-9-]*$' }
+                permissions:
+                  type: array
+                  items: { $ref: '#/components/schemas/PermissionName' }
+      responses:
+        '200': { $ref: '#/components/responses/Role' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    delete:
+      tags: [Roles and permissions]
+      summary: Delete a role nobody has
+      description: Needs `roles.manage`. The admin role cannot be deleted.
+      responses:
+        '204': { description: Role deleted }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /permissions:
+    get:
+      tags: [Roles and permissions]
+      summary: List every permission
+      description: Needs `roles.view`.
+      responses:
+        '200':
+          description: All permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [name, description]
+                      properties:
+                        name: { $ref: '#/components/schemas/PermissionName' }
+                        description: { type: string }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     bearer:
