@@ -119,6 +119,70 @@ paths:
         '422': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
+  /auth/tokens:
+    get:
+      tags: [Tokens]
+      summary: List your tokens
+      responses:
+        '200':
+          description: Your tokens, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Token' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Tokens]
+      summary: Create a token with limited abilities
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, abilities]
+              properties:
+                name: { type: string, maxLength: 100, example: Nightly export }
+                abilities:
+                  type: array
+                  minItems: 1
+                  items: { $ref: '#/components/schemas/PermissionName' }
+                expires_in_days: { type: integer, minimum: 1, maximum: 365, default: 30 }
+      responses:
+        '201':
+          description: The new token. The plain value is only shown once.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, token]
+                properties:
+                  data: { $ref: '#/components/schemas/Token' }
+                  token: { type: string, example: 2|hT7bRz1pLs }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /auth/tokens/{token}:
+    delete:
+      tags: [Tokens]
+      summary: Revoke one of your tokens
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: integer } }
+      responses:
+        '204': { description: Token revoked }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /articles:
     get:
       tags: [Articles]

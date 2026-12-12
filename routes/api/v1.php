@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\PasswordController;
 use App\Http\Controllers\Api\V1\PermissionController;
 use App\Http\Controllers\Api\V1\RoleController;
+use App\Http\Controllers\Api\V1\TokenController;
 use App\Http\Controllers\Api\V1\UserController;
 use App\Http\Controllers\Api\V1\UserRoleController;
 use Illuminate\Support\Facades\Route;
@@ -22,6 +23,7 @@ Route::middleware('auth')->whereNumber(['article', 'category', 'role', 'token', 
     // Otherwise a leaked read-only token could create itself a stronger one.
     Route::middleware('abilities:*')->group(function (): void {
         Route::put('auth/password', [PasswordController::class, 'update'])->middleware('throttle:password')->name('auth.password');
+        Route::apiResource('auth/tokens', TokenController::class)->only(['index', 'store', 'destroy'])->names('tokens');
     });
 
     Route::apiResource('articles', ArticleController::class);
