@@ -7,46 +7,36 @@ use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvi
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 
 class RouteServiceProvider extends ServiceProvider
 {
-    /**
-     * The path to the "home" route for your application.
-     *
-     * Typically, users are redirected here after authentication.
-     *
-     * @var string
-     */
-    public const HOME = '/home';
-
-    /**
-     * Define your route model bindings, pattern filters, and other route configuration.
-     *
-     * @return void
-     */
-    public function boot()
+    public function boot(): void
     {
         $this->configureRateLimiting();
 
-        $this->routes(function () {
+        $this->routes(function (): void {
             Route::middleware('api')
-                ->prefix('api')
-                ->group(base_path('routes/api.php'));
+                ->prefix('api/v1')
+                ->name('api.v1.')
+                ->group(base_path('routes/api/v1.php'));
 
-            Route::middleware('web')
-                ->group(base_path('routes/web.php'));
+            Route::middleware('web')->group(base_path('routes/web.php'));
         });
     }
 
-    /**
-     * Configure the rate limiters for the application.
-     *
-     * @return void
-     */
-    protected function configureRateLimiting()
+    private function configureRateLimiting(): void
     {
-        RateLimiter::for('api', function (Request $request) {
-            return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
+        RateLimiter::for('api', fn (Request $request): Limit => Limit::perMinute(config('api.rate_limit'))
+            ->by($request->user()?->id ?? $request->ip()));
+
+        // Guards every endpoint that checks a password. The account is part of the key,
+        // so one attacker cannot lock other people out from a different address.
+        RateLimiter::for('password', function (Request $request): Limit {
+            $email = $request->input('email');
+            $account = $request->user()?->id ?? (is_string($email) ? Str::lower($email) : '');
+
+            return Limit::perMinute(config('api.login_rate_limit'))->by("{$account}|{$request->ip()}");
         });
     }
 }

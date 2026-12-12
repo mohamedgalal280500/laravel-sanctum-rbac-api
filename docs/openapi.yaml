@@ -1,0 +1,472 @@
+openapi: 3.0.3
+
+info:
+  title: Knowledge Base API
+  version: 1.0.0
+  description: |
+    An internal knowledge base with roles, permissions and an editorial workflow.
+
+    **Signing in:** call `POST /auth/login`, then send the token as `Authorization: Bearer <token>`.
+
+    **Access:** a request is allowed when the user's roles have the permission *and* the token does too.
+    Tokens from a login have full access. Tokens from `POST /auth/tokens` are limited to the abilities you choose.
+
+    **Rate limits:** 60 requests per minute per user, and 5 password attempts per minute per account.
+    Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
+
+servers:
+  - url: /api/v1
+
+security:
+  - bearer: []
+
+tags:
+  - name: Authentication
+  - name: Tokens
+    description: Extra tokens with limited abilities, for scripts and integrations. Needs a full-access token.
+  - name: Articles
+  - name: Article workflow
+    description: draft → in_review → published. Nobody can review an article they wrote.
+  - name: Categories
+  - name: Users
+  - name: Roles and permissions
+
+paths:
+  /articles:
+    get:
+      tags: [Articles]
+      summary: List articles
+      description: |
+        Needs `articles.view`. You see published articles and your own.
+        With `articles.view-unpublished` you see everything.
+      parameters:
+        - { name: q, in: query, description: Search in titles, schema: { type: string, maxLength: 100 } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/ArticleStatus' } }
+        - { name: category, in: query, description: Category slug, schema: { type: string } }
+        - { name: author, in: query, description: User id, schema: { type: integer } }
+        - name: sort
+          in: query
+          description: A leading minus sorts in descending order
+          schema: { type: string, enum: [title, -title, published_at, -published_at, created_at, -created_at], default: -created_at }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+      responses:
+        '200':
+          description: A page of articles, without their body
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, links, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ArticleSummary' }
+                  links: { $ref: '#/components/schemas/PageLinks' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    post:
+      tags: [Articles]
+      summary: Write an article
+      description: Needs `articles.create`. New articles are drafts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, body, category_id]
+              properties:
+                title: { type: string, maxLength: 255 }
+                body: { type: string, maxLength: 50000 }
+                category_id: { type: integer }
+      responses:
+        '201': { $ref: '#/components/responses/Article' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /articles/{article}:
+    parameters:
+      - $ref: '#/components/parameters/Article'
+    get:
+      tags: [Articles]
+      summary: Read an article
+      description: An article you may not see answers 404, exactly like one that does not exist.
+      responses:
+        '200': { $ref: '#/components/responses/Article' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Articles]
+      summary: Edit an article
+      description: Your own drafts, or any article with `articles.update-any`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 255 }
+                body: { type: string, maxLength: 50000 }
+                category_id: { type: integer }
+      responses:
+        '200': { $ref: '#/components/responses/Article' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    delete:
+      tags: [Articles]
+      summary: Delete an article
+      description: Your own drafts, or any article with `articles.delete-any`.
+      responses:
+        '204': { description: Article deleted }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /categories:
+    get:
+      tags: [Categories]
+      summary: List categories
+      description: Needs `articles.view`.
+      responses:
+        '200':
+          description: All categories by name
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Categories]
+      summary: Create a category
+      description: Needs `categories.manage`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 255, example: Remote work }
+                slug: { type: string, maxLength: 255, description: Made from the name if you leave it out, example: remote-work }
+      responses:
+        '201': { $ref: '#/components/responses/Category' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /categories/{category}:
+    parameters:
+      - { name: category, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [Categories]
+      summary: Read a category
+      responses:
+        '200': { $ref: '#/components/responses/Category' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Categories]
+      summary: Edit a category
+      description: Needs `categories.manage`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 255 }
+                slug: { type: string, maxLength: 255 }
+      responses:
+        '200': { $ref: '#/components/responses/Category' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    delete:
+      tags: [Categories]
+      summary: Delete an empty category
+      description: Needs `categories.manage`.
+      responses:
+        '204': { description: Category deleted }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+
+  parameters:
+    Article: { name: article, in: path, required: true, schema: { type: integer } }
+    User: { name: user, in: path, required: true, schema: { type: integer } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    PerPage: { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+
+  responses:
+    Unauthenticated:
+      description: The token is missing, wrong, expired or revoked
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Your roles or your token do not allow this
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: It does not exist, or you may not know that it does
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Not possible in the current state
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: Rate limit reached. Retry after the number of seconds in the Retry-After header.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ValidationFailed:
+      description: The input is not valid
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [message, errors]
+            properties:
+              message: { type: string }
+              errors:
+                type: object
+                additionalProperties:
+                  type: array
+                  items: { type: string }
+    Article:
+      description: An article
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/Article' }
+    Category:
+      description: A category
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/Category' }
+    User:
+      description: A user
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/User' }
+    Role:
+      description: A role
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/Role' }
+
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message: { type: string }
+
+    PermissionName:
+      type: string
+      enum:
+        - articles.view
+        - articles.view-unpublished
+        - articles.create
+        - articles.update-any
+        - articles.delete-any
+        - articles.publish
+        - categories.manage
+        - users.view
+        - users.manage
+        - roles.view
+        - roles.manage
+        - roles.assign
+
+    ArticleStatus:
+      type: string
+      enum: [draft, in_review, published]
+
+    ArticleSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, status, category, author, review_note, published_at, created_at, updated_at]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        status: { $ref: '#/components/schemas/ArticleStatus' }
+        category: { $ref: '#/components/schemas/Category' }
+        author: { $ref: '#/components/schemas/Author' }
+        review_note: { type: string, nullable: true, description: Why the article was sent back }
+        published_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    Article:
+      type: object
+      additionalProperties: false
+      required: [id, title, body, status, category, author, review_note, published_at, created_at, updated_at]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        body: { type: string }
+        status: { $ref: '#/components/schemas/ArticleStatus' }
+        category: { $ref: '#/components/schemas/Category' }
+        author: { $ref: '#/components/schemas/Author' }
+        review_note: { type: string, nullable: true, description: Why the article was sent back }
+        published_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    Author:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+
+    Category:
+      type: object
+      additionalProperties: false
+      required: [id, name, slug]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        slug: { type: string }
+
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, name, email, is_active, roles, created_at]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string, format: email }
+        is_active: { type: boolean }
+        roles: { type: array, items: { type: string } }
+        created_at: { type: string, format: date-time }
+
+    CurrentUser:
+      type: object
+      additionalProperties: false
+      required: [id, name, email, is_active, roles, permissions, created_at]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string, format: email }
+        is_active: { type: boolean }
+        roles: { type: array, items: { type: string } }
+        permissions:
+          type: array
+          description: What this token may do, after its own limits
+          items: { $ref: '#/components/schemas/PermissionName' }
+        created_at: { type: string, format: date-time }
+
+    Role:
+      type: object
+      additionalProperties: false
+      required: [id, name, permissions]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        permissions:
+          type: array
+          items: { $ref: '#/components/schemas/PermissionName' }
+
+    Token:
+      type: object
+      additionalProperties: false
+      required: [id, name, abilities, is_current, last_used_at, expires_at, created_at]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        abilities:
+          type: array
+          description: Permission names, or a single "*" for full access
+          items: { type: string }
+        is_current: { type: boolean, description: This token made the request }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        expires_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    PageLinks:
+      type: object
+      additionalProperties: false
+      required: [first, last, prev, next]
+      properties:
+        first: { type: string, nullable: true }
+        last: { type: string, nullable: true }
+        prev: { type: string, nullable: true }
+        next: { type: string, nullable: true }
+
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required: [current_page, from, last_page, links, path, per_page, to, total]
+      properties:
+        current_page: { type: integer }
+        from: { type: integer, nullable: true }
+        last_page: { type: integer }
+        per_page: { type: integer }
+        to: { type: integer, nullable: true }
+        total: { type: integer }
+        path: { type: string }
+        links:
+          type: array
+          description: Ready-made links for page numbers
+          items:
+            type: object
+            additionalProperties: false
+            required: [url, label, active]
+            properties:
+              url: { type: string, nullable: true }
+              label: { type: string }
+              active: { type: boolean }
